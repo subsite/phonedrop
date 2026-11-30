@@ -34,6 +34,7 @@ class SftpServerService : Service() {
     @Volatile private var destroyed = false
     @Volatile private var password: String? = null
     private var address: String = ""
+    @Volatile private var currentNotification: Notification? = null
 
     override fun onCreate() {
         super.onCreate()
@@ -47,6 +48,12 @@ class SftpServerService : Service() {
         when (intent?.action) {
             ACTION_STOP -> {
                 stopSelf()
+                return START_NOT_STICKY
+            }
+            ACTION_REPOST -> {
+                // The user swiped the notification away or cleared all; put it back while we run.
+                val notification = currentNotification
+                if (notification != null && !destroyed) startInForeground(notification) else stopSelf()
                 return START_NOT_STICKY
             }
             ACTION_SET_PASSWORD_LOGIN -> {
@@ -157,6 +164,7 @@ class SftpServerService : Service() {
         val type = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
             ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
         } else 0
+        currentNotification = notification
         ServiceCompat.startForeground(this, NOTIFICATION_ID, notification, type)
     }
 
@@ -172,6 +180,10 @@ class SftpServerService : Service() {
         val stop = PendingIntent.getService(
             this, 1, Intent(this, SftpServerService::class.java).setAction(ACTION_STOP), PendingIntent.FLAG_IMMUTABLE,
         )
+        // Android 14+ lets the user dismiss even ongoing foreground-service notifications.
+        val repost = PendingIntent.getService(
+            this, 2, Intent(this, SftpServerService::class.java).setAction(ACTION_REPOST), PendingIntent.FLAG_IMMUTABLE,
+        )
         // The password is shown only inside the app, never in the notification.
         return NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_notification)
@@ -179,6 +191,7 @@ class SftpServerService : Service() {
             .setContentText(text)
             .setOngoing(true)
             .setContentIntent(open)
+            .setDeleteIntent(repost)
             .addAction(0, getString(R.string.stop), stop)
             .build()
     }
@@ -188,6 +201,7 @@ class SftpServerService : Service() {
         private const val CHANNEL_ID = "server"
         private const val NOTIFICATION_ID = 1
         private const val ACTION_STOP = "fi.subsite.phonedrop.STOP"
+        private const val ACTION_REPOST = "fi.subsite.phonedrop.REPOST_NOTIFICATION"
         private const val ACTION_SET_PASSWORD_LOGIN = "fi.subsite.phonedrop.SET_PASSWORD_LOGIN"
         private const val EXTRA_ENABLED = "enabled"
 
